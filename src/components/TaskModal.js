@@ -3,13 +3,19 @@
 import { useState } from "react";
 import { X, LoaderCircle } from "lucide-react";
 
-export default function TaskModal({ task, onClose, onSave }) {
+export default function TaskModal({
+  task,
+  initialDueDate = "",
+  onClose,
+  onSave,
+}) {
   const [title, setTitle] = useState(task?.title || "");
   const [description, setDescription] = useState(task?.description || "");
   const [deadline, setDeadline] = useState(task?.deadline || "");
   const [priority, setPriority] = useState(task?.priority || "Medium");
-  const [dueDate, setDueDate] = useState(task?.due_date || "");
-
+  const [dueDate, setDueDate] = useState(
+    task?.due_date || initialDueDate || "",
+  );
   const [estimatedMinutes, setEstimatedMinutes] = useState(
     task?.estimated_minutes ?? 60,
   );

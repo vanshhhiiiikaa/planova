@@ -18,7 +18,7 @@ export default function Sidebar({ user, logout, activePage, setActivePage }) {
     { name: "AI Assistant", icon: Sparkles },
     { name: "My Tasks", icon: ListTodo },
     { name: "Daily Planner", icon: CalendarClock },
-    { name: "Calendar", icon: CalendarDays, disabled: true },
+    { name: "Calendar", icon: CalendarDays },
     { name: "Documents", icon: Files, disabled: true },
     { name: "Settings", icon: Settings, disabled: true },
   ];

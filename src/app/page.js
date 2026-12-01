@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, LogOut } from "lucide-react";
 import DailyPlanner from "@/components/DailyPlanner";
 import AIAssistant from "@/components/AIAssistant";
+import TaskCalendar from "@/components/TaskCalendar";
 
 import { supabase } from "@/lib/supabase";
 
@@ -17,6 +18,7 @@ import TaskModal from "@/components/TaskModal";
 export default function Home() {
   const router = useRouter();
   const [activePage, setActivePage] = useState("Dashboard");
+  const [initialDueDate, setInitialDueDate] = useState("");
 
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -165,14 +167,18 @@ export default function Home() {
 
   // Open create task modal
 
-  function addTask() {
+  function addTask(date = "") {
     setEditingTask(null);
+
+    setInitialDueDate(typeof date === "string" ? date : "");
+
     setShowModal(true);
   }
 
   // Open edit task modal
 
   function editTask(task) {
+    setInitialDueDate("");
     setEditingTask(task);
     setShowModal(true);
   }
@@ -182,6 +188,7 @@ export default function Home() {
   function closeModal() {
     setShowModal(false);
     setEditingTask(null);
+    setInitialDueDate("");
   }
 
   // Create or update task
@@ -326,6 +333,7 @@ export default function Home() {
             <option value="My Tasks">My Tasks</option>
             <option value="Daily Planner">Daily Planner</option>
             <option value="AI Assistant">AI Assistant</option>
+            <option value="Calendar">Calendar</option>
           </select>
 
           <button
@@ -404,6 +412,7 @@ export default function Home() {
         {showModal && (
           <TaskModal
             task={editingTask}
+            initialDueDate={initialDueDate}
             onClose={closeModal}
             onSave={saveTask}
           />
@@ -411,6 +420,17 @@ export default function Home() {
         {/* AI Assistant */}
 
         {activePage === "AI Assistant" && <AIAssistant />}
+        {/* Calendar */}
+
+        {activePage === "Calendar" && (
+          <TaskCalendar
+            tasks={tasks}
+            toggleTask={toggleTask}
+            deleteTask={deleteTask}
+            editTask={editTask}
+            addTask={addTask}
+          />
+        )}
       </main>
     </div>
   );
