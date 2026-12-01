@@ -1,8 +1,35 @@
 
 import OpenAI from "openai";
+import { createClient } from "@supabase/supabase-js";
 
 export async function POST(request) {
   try {
+
+    const token = request.headers
+  .get("authorization")
+  ?.replace(/^Bearer\s+/i, "");
+
+if (!token) {
+  return Response.json(
+    { error: "Authentication required." },
+    { status: 401 }
+  );
+}
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL,
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+);
+
+const { data, error } = await supabase.auth.getUser(token);
+
+if (error || !data.user) {
+  return Response.json(
+    { error: "Invalid session." },
+    { status: 401 }
+  );
+}
+
     const { text } = await request.json();
 
     if (typeof text !== "string" || !text.trim()) {

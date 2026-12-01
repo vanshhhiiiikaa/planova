@@ -1,7 +1,10 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { LogOut } from "lucide-react";
 import {
   Zap,
   LayoutDashboard,
@@ -16,6 +19,68 @@ import {
 } from "lucide-react";
 
 export default function Home() {
+
+
+const router = useRouter();
+
+const [user, setUser] = useState(null);
+const [authLoading, setAuthLoading] = useState(true);
+
+useEffect(() => {
+  let active = true;
+
+  async function initialize() {
+    try {
+      const { data, error } = await supabase.auth.getUser();
+
+      if (!active) return;
+
+      if (error || !data.user) {
+        router.replace("/login");
+        return;
+      }
+
+      setUser(data.user);
+
+      const { data: savedTasks, error: dbError } =
+        await supabase
+          .from("tasks")
+          .select("*")
+          .eq("user_id", data.user.id)
+          .order("created_at", { ascending: false });
+
+      if (dbError) throw dbError;
+
+      if (active) setTasks(savedTasks || []);
+
+    } catch (err) {
+      if (active) setError(err.message);
+    } finally {
+      if (active) setAuthLoading(false);
+    }
+  }
+
+  initialize();
+
+  return () => {
+    active = false;
+  };
+}, [router]);
+
+async function logout() {
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    setError(error.message);
+    return;
+  }
+
+  setTasks([]);
+  setUser(null);
+  router.replace("/login");
+}
+
+
   const [input, setInput] = useState("");
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -31,75 +96,120 @@ export default function Home() {
   ];
 
   // Extract tasks using our AI backend
-  async function extractTasks() {
-    if (!input.trim() || loading) return;
+  
+async function extractTasks() {
+  if (!input.trim() || loading || !user) return;
 
-    setLoading(true);
-    setError("");
+  setLoading(true);
+  setError("");
 
-    try {
-      const response = await fetch("/api/extract-tasks", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ text: input }),
-      });
+  try {
+    const { data: authData } =
+      await supabase.auth.getSession();
 
-      const data = await response.json();
+    const response = await fetch("/api/extract-tasks", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authData.session?.access_token}`,
+      },
+      body: JSON.stringify({ text: input }),
+    });
 
-      if (!response.ok) {
-        throw new Error(data.error || "Something went wrong.");
-      }
+    const data = await response.json();
 
-      if (!Array.isArray(data.tasks)) {
-        throw new Error("Invalid AI response.");
-      }
-
-      if (data.tasks.length === 0) {
-        setError("No actionable tasks found in your text.");
-        return;
-      }
-
-      const newTasks = data.tasks.map((task) => ({
-        ...task,
-        id: crypto.randomUUID(),
-        status: "Pending",
-      }));
-
-      setTasks((previous) => [...previous, ...newTasks]);
-      setInput("");
-
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+    if (!response.ok) {
+      throw new Error(data.error || "Extraction failed.");
     }
+
+    if (!Array.isArray(data.tasks)) {
+      throw new Error("Invalid AI response.");
+    }
+
+    if (data.tasks.length === 0) {
+      setError("No actionable tasks found.");
+      return;
+    }
+
+    const newTasks = data.tasks.map((task) => ({
+      user_id: user.id,
+      title: task.title,
+      description: task.description || "",
+      deadline: task.deadline || null,
+      priority: ["High", "Medium", "Low"].includes(task.priority)
+        ? task.priority
+        : "Medium",
+      status: "Pending",
+    }));
+
+    const { data: savedTasks, error: dbError } =
+      await supabase
+        .from("tasks")
+        .insert(newTasks)
+        .select();
+
+    if (dbError) throw dbError;
+
+    setTasks((previous) => [...savedTasks, ...previous]);
+    setInput("");
+
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    setLoading(false);
   }
+}
+
 
   // Toggle task completion
-  function toggleTask(id) {
-    setTasks((previous) =>
-      previous.map((task) =>
-        task.id === id
-          ? {
-              ...task,
-              status:
-                task.status === "Completed"
-                  ? "Pending"
-                  : "Completed",
-            }
-          : task
-      )
-    );
+  
+async function toggleTask(id) {
+  const task = tasks.find((t) => t.id === id);
+
+  if (!task || !user) return;
+
+  const newStatus =
+    task.status === "Completed"
+      ? "Pending"
+      : "Completed";
+
+  const { error } = await supabase
+    .from("tasks")
+    .update({ status: newStatus })
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    setError(error.message);
+    return;
   }
 
-  // Delete a task
-  function deleteTask(id) {
-    setTasks((previous) =>
-      previous.filter((task) => task.id !== id)
-    );
+  setTasks((previous) =>
+    previous.map((t) =>
+      t.id === id ? { ...t, status: newStatus } : t
+    )
+  );
+}
+
+async function deleteTask(id) {
+  if (!user) return;
+
+  const { error } = await supabase
+    .from("tasks")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    setError(error.message);
+    return;
   }
+
+  setTasks((previous) =>
+    previous.filter((task) => task.id !== id)
+  );
+}
+
 
   // Calculate dashboard statistics
   const completed = tasks.filter(
@@ -126,7 +236,19 @@ export default function Home() {
     return "bg-green-100 text-green-700";
   }
 
+  if (authLoading || !user) {
   return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <LoaderCircle
+        size={36}
+        className="animate-spin text-violet-600"
+      />
+    </div>
+  );
+}
+
+  return (
+    
     <div className="flex min-h-screen bg-gray-50 text-gray-900">
 
       {/* Sidebar */}
@@ -154,6 +276,20 @@ export default function Home() {
             </div>
           ))}
         </nav>
+
+        <div className="mt-10 border-t border-gray-700 pt-5">
+  <p className="text-xs text-gray-400 mb-4 break-all">
+    {user.email}
+  </p>
+
+  <button
+    onClick={logout}
+    className="flex items-center gap-3 text-red-400 hover:text-red-300"
+  >
+    <LogOut size={20} />
+    Logout
+  </button>
+</div>
 
       </aside>
 
