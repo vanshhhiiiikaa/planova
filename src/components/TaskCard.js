@@ -1,18 +1,8 @@
-
 "use client";
 
-import {
-  CalendarDays,
-  Pencil,
-  Trash2,
-} from "lucide-react";
+import { CalendarDays, Pencil, Trash2, Clock } from "lucide-react";
 
-export default function TaskCard({
-  task,
-  toggleTask,
-  deleteTask,
-  editTask,
-}) {
+export default function TaskCard({ task, toggleTask, deleteTask, editTask }) {
   const priorityColors = {
     High: "bg-red-100 text-red-700",
     Medium: "bg-amber-100 text-amber-700",
@@ -23,7 +13,6 @@ export default function TaskCard({
 
   return (
     <div className="flex items-start gap-4 bg-white border border-gray-200 rounded-xl p-5 hover:shadow-sm transition">
-
       <input
         type="checkbox"
         checked={completed}
@@ -33,12 +22,9 @@ export default function TaskCard({
       />
 
       <div className="flex-1 min-w-0">
-
         <h3
           className={`font-semibold break-words ${
-            completed
-              ? "line-through text-gray-400"
-              : "text-gray-900"
+            completed ? "line-through text-gray-400" : "text-gray-900"
           }`}
         >
           {task.title}
@@ -49,16 +35,27 @@ export default function TaskCard({
         </p>
 
         <div className="flex flex-wrap items-center gap-3 mt-3">
-
           <span className="flex items-center gap-1 text-sm text-gray-500">
             <CalendarDays size={15} />
-            {task.deadline || "No deadline"}
+            {task.due_date
+              ? new Date(task.due_date + "T00:00:00").toLocaleDateString(
+                  "en-IN",
+                  {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  },
+                )
+              : task.deadline || "No deadline"}
+          </span>
+          <span className="flex items-center gap-1 text-sm text-gray-500">
+            <Clock size={15} />
+            {task.estimated_minutes ?? 60} min
           </span>
 
           <span
             className={`text-xs font-medium px-3 py-1 rounded-full ${
-              priorityColors[task.priority] ||
-              priorityColors.Medium
+              priorityColors[task.priority] || priorityColors.Medium
             }`}
           >
             {task.priority} Priority
@@ -69,7 +66,6 @@ export default function TaskCard({
               Completed
             </span>
           )}
-
         </div>
       </div>
 
@@ -88,7 +84,6 @@ export default function TaskCard({
       >
         <Trash2 size={18} />
       </button>
-
     </div>
   );
 }

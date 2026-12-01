@@ -1,471 +1,416 @@
-
 "use client";
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { LoaderCircle, LogOut } from "lucide-react";
+import DailyPlanner from "@/components/DailyPlanner";
+import AIAssistant from "@/components/AIAssistant";
+
 import { supabase } from "@/lib/supabase";
-import { LogOut } from "lucide-react";
-import {
-  Zap,
-  LayoutDashboard,
-  Sparkles,
-  ListTodo,
-  CalendarDays,
-  Files,
-  Settings,
-  ClipboardList,
-  Trash2,
-  LoaderCircle,
-} from "lucide-react";
+
+import Sidebar from "@/components/Sidebar";
+import DashboardStats from "@/components/DashboardStats";
+import AIExtractor from "@/components/AIExtractor";
+import TaskList from "@/components/TaskList";
+import TaskModal from "@/components/TaskModal";
 
 export default function Home() {
+  const router = useRouter();
+  const [activePage, setActivePage] = useState("Dashboard");
 
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
-const router = useRouter();
+  const [tasks, setTasks] = useState([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-const [user, setUser] = useState(null);
-const [authLoading, setAuthLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
 
-useEffect(() => {
-  let active = true;
+  // Authentication and database loading
 
-  async function initialize() {
-    try {
-      const { data, error } = await supabase.auth.getUser();
+  useEffect(() => {
+    let active = true;
 
-      if (!active) return;
+    async function initialize() {
+      try {
+        const { data, error: authError } = await supabase.auth.getUser();
 
-      if (error || !data.user) {
-        router.replace("/login");
-        return;
-      }
+        if (!active) return;
 
-      setUser(data.user);
+        if (authError || !data.user) {
+          router.replace("/login");
+          return;
+        }
 
-      const { data: savedTasks, error: dbError } =
-        await supabase
+        setUser(data.user);
+
+        const { data: savedTasks, error: dbError } = await supabase
           .from("tasks")
           .select("*")
           .eq("user_id", data.user.id)
           .order("created_at", { ascending: false });
 
-      if (dbError) throw dbError;
+        if (dbError) throw dbError;
 
-      if (active) setTasks(savedTasks || []);
-
-    } catch (err) {
-      if (active) setError(err.message);
-    } finally {
-      if (active) setAuthLoading(false);
-    }
-  }
-
-  initialize();
-
-  return () => {
-    active = false;
-  };
-}, [router]);
-
-async function logout() {
-  const { error } = await supabase.auth.signOut();
-
-  if (error) {
-    setError(error.message);
-    return;
-  }
-
-  setTasks([]);
-  setUser(null);
-  router.replace("/login");
-}
-
-
-  const [input, setInput] = useState("");
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const menu = [
-    { name: "Dashboard", icon: LayoutDashboard },
-    { name: "AI Assistant", icon: Sparkles },
-    { name: "My Tasks", icon: ListTodo },
-    { name: "Calendar", icon: CalendarDays },
-    { name: "Documents", icon: Files },
-    { name: "Settings", icon: Settings },
-  ];
-
-  // Extract tasks using our AI backend
-  
-async function extractTasks() {
-  if (!input.trim() || loading || !user) return;
-
-  setLoading(true);
-  setError("");
-
-  try {
-    const { data: authData } =
-      await supabase.auth.getSession();
-
-    const response = await fetch("/api/extract-tasks", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authData.session?.access_token}`,
-      },
-      body: JSON.stringify({ text: input }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Extraction failed.");
+        if (active) {
+          setTasks(savedTasks || []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err.message);
+        }
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
     }
 
-    if (!Array.isArray(data.tasks)) {
-      throw new Error("Invalid AI response.");
-    }
+    initialize();
 
-    if (data.tasks.length === 0) {
-      setError("No actionable tasks found.");
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  // Logout
+
+  async function logout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setError(error.message);
       return;
     }
 
-    const newTasks = data.tasks.map((task) => ({
-      user_id: user.id,
-      title: task.title,
-      description: task.description || "",
-      deadline: task.deadline || null,
-      priority: ["High", "Medium", "Low"].includes(task.priority)
-        ? task.priority
-        : "Medium",
-      status: "Pending",
-    }));
+    setUser(null);
+    setTasks([]);
+    router.replace("/login");
+  }
 
-    const { data: savedTasks, error: dbError } =
-      await supabase
+  // AI task extraction
+
+  async function extractTasks() {
+    if (!input.trim() || loading || !user) return;
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+
+      if (sessionError || !sessionData.session) {
+        throw new Error("Please log in again.");
+      }
+
+      const response = await fetch("/api/extract-tasks", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({
+          text: input,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to extract tasks.");
+      }
+
+      if (!Array.isArray(result.tasks)) {
+        throw new Error("Invalid AI response.");
+      }
+
+      const newTasks = result.tasks
+        .filter((task) => typeof task?.title === "string" && task.title.trim())
+        .map((task) => ({
+          user_id: user.id,
+          title: task.title.trim(),
+          description:
+            typeof task.description === "string" ? task.description : "",
+          deadline: typeof task.deadline === "string" ? task.deadline : null,
+          priority: ["High", "Medium", "Low"].includes(task.priority)
+            ? task.priority
+            : "Medium",
+          status: "Pending",
+        }));
+
+      if (newTasks.length === 0) {
+        throw new Error("No actionable tasks found. Try adding more details.");
+      }
+
+      const { data: savedTasks, error: dbError } = await supabase
         .from("tasks")
         .insert(newTasks)
         .select();
 
-    if (dbError) throw dbError;
+      if (dbError) throw dbError;
 
-    setTasks((previous) => [...savedTasks, ...previous]);
-    setInput("");
+      setTasks((previous) => [...savedTasks, ...previous]);
 
-  } catch (err) {
-    setError(err.message);
-  } finally {
-    setLoading(false);
+      setInput("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }
-}
 
+  // Open create task modal
+
+  function addTask() {
+    setEditingTask(null);
+    setShowModal(true);
+  }
+
+  // Open edit task modal
+
+  function editTask(task) {
+    setEditingTask(task);
+    setShowModal(true);
+  }
+
+  // Close modal
+
+  function closeModal() {
+    setShowModal(false);
+    setEditingTask(null);
+  }
+
+  // Create or update task
+
+  async function saveTask(taskData) {
+    if (!user) {
+      throw new Error("Please log in again.");
+    }
+
+    setError("");
+
+    if (editingTask) {
+      const { data, error } = await supabase
+        .from("tasks")
+        .update(taskData)
+        .eq("id", editingTask.id)
+        .eq("user_id", user.id)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setTasks((previous) =>
+        previous.map((task) => (task.id === data.id ? data : task)),
+      );
+    } else {
+      const { data, error } = await supabase
+        .from("tasks")
+        .insert({
+          ...taskData,
+          user_id: user.id,
+          status: "Pending",
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setTasks((previous) => [data, ...previous]);
+    }
+  }
 
   // Toggle task completion
-  
-async function toggleTask(id) {
-  const task = tasks.find((t) => t.id === id);
 
-  if (!task || !user) return;
+  async function toggleTask(id) {
+    if (!user) return;
 
-  const newStatus =
-    task.status === "Completed"
-      ? "Pending"
-      : "Completed";
+    const task = tasks.find((item) => item.id === id);
 
-  const { error } = await supabase
-    .from("tasks")
-    .update({ status: newStatus })
-    .eq("id", id)
-    .eq("user_id", user.id);
+    if (!task) return;
 
-  if (error) {
-    setError(error.message);
-    return;
-  }
+    setError("");
 
-  setTasks((previous) =>
-    previous.map((t) =>
-      t.id === id ? { ...t, status: newStatus } : t
-    )
-  );
-}
+    const newStatus = task.status === "Completed" ? "Pending" : "Completed";
 
-async function deleteTask(id) {
-  if (!user) return;
+    const { data, error } = await supabase
+      .from("tasks")
+      .update({ status: newStatus })
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select()
+      .single();
 
-  const { error } = await supabase
-    .from("tasks")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) {
-    setError(error.message);
-    return;
-  }
-
-  setTasks((previous) =>
-    previous.filter((task) => task.id !== id)
-  );
-}
-
-
-  // Calculate dashboard statistics
-  const completed = tasks.filter(
-    (task) => task.status === "Completed"
-  ).length;
-
-  const pending = tasks.length - completed;
-
-  const statistics = [
-    { title: "Total Tasks", value: tasks.length },
-    { title: "Pending", value: pending },
-    { title: "Completed", value: completed },
-  ];
-
-  function priorityColor(priority) {
-    if (priority === "High") {
-      return "bg-red-100 text-red-700";
+    if (error) {
+      setError(error.message);
+      return;
     }
 
-    if (priority === "Medium") {
-      return "bg-yellow-100 text-yellow-700";
+    setTasks((previous) =>
+      previous.map((item) => (item.id === id ? data : item)),
+    );
+  }
+
+  // Delete task
+
+  async function deleteTask(id) {
+    if (!user) return;
+
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this task?",
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+
+    const { data, error } = await supabase
+      .from("tasks")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("id")
+      .single();
+
+    if (error) {
+      setError(error.message);
+      return;
     }
 
-    return "bg-green-100 text-green-700";
+    setTasks((previous) => previous.filter((task) => task.id !== data.id));
   }
+
+  // Authentication loading screen
 
   if (authLoading || !user) {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <LoaderCircle
-        size={36}
-        className="animate-spin text-violet-600"
-      />
-    </div>
-  );
-}
-
-  return (
-    
-    <div className="flex min-h-screen bg-gray-50 text-gray-900">
-
-      {/* Sidebar */}
-      <aside className="hidden md:block w-64 shrink-0 bg-gray-900 text-white p-6">
-
-        <div className="flex items-center gap-2 mb-12">
-          <Zap className="text-violet-400" />
-          <h1 className="text-2xl font-bold">
-            FlowPilot AI
-          </h1>
-        </div>
-
-        <nav className="space-y-2">
-          {menu.map((item, index) => (
-            <div
-              key={item.name}
-              className={`flex items-center gap-3 p-3 rounded-lg ${
-                index === 0
-                  ? "bg-violet-600"
-                  : "text-gray-400"
-              }`}
-            >
-              <item.icon size={20} />
-              {item.name}
-            </div>
-          ))}
-        </nav>
-
-        <div className="mt-10 border-t border-gray-700 pt-5">
-  <p className="text-xs text-gray-400 mb-4 break-all">
-    {user.email}
-  </p>
-
-  <button
-    onClick={logout}
-    className="flex items-center gap-3 text-red-400 hover:text-red-300"
-  >
-    <LogOut size={20} />
-    Logout
-  </button>
-</div>
-
-      </aside>
-
-      {/* Main Dashboard */}
-      <main className="flex-1 min-w-0 p-5 md:p-8">
-
-        <h1 className="text-3xl font-bold">
-          Welcome to FlowPilot AI 👋
-        </h1>
-
-        <p className="text-gray-500 mt-2">
-          Organise your tasks and simplify your workflow.
-        </p>
-
-        {/* Statistics */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mt-8">
-          {statistics.map((stat) => (
-            <div
-              key={stat.title}
-              className="bg-white border border-gray-200 rounded-xl p-6"
-            >
-              <p className="text-gray-500">
-                {stat.title}
-              </p>
-
-              <h2 className="text-3xl font-bold mt-2">
-                {stat.value}
-              </h2>
-            </div>
-          ))}
-        </div>
-
-        {/* AI Task Extraction */}
-        <div className="bg-white border border-gray-200 rounded-xl p-6 mt-8">
-
-          <div className="flex items-center gap-2">
-            <Sparkles className="text-violet-600" />
-
-            <h2 className="text-xl font-semibold">
-              AI Task Extraction
-            </h2>
-          </div>
-
-          <p className="text-gray-500 mt-2">
-            Paste any email, message or note to extract tasks.
-          </p>
-
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Example: Submit the assignment by Friday and attend the meeting at 10 AM..."
-            className="w-full h-36 border border-gray-300 rounded-lg p-4 mt-5 outline-none focus:border-violet-500 resize-none"
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <LoaderCircle
+            size={40}
+            className="animate-spin text-violet-600 mx-auto"
           />
+          <p className="text-gray-500 mt-4">Loading Planova AI...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Main dashboard
+
+  // Main dashboard
+
+  return (
+    <div className="min-h-screen flex bg-gray-50 text-gray-900">
+      <Sidebar
+        user={user}
+        logout={logout}
+        activePage={activePage}
+        setActivePage={setActivePage}
+      />
+
+      <main className="flex-1 min-w-0 p-5 md:p-10">
+        {/* Mobile navigation */}
+
+        <div className="md:hidden flex items-center gap-3 mb-6">
+          <select
+            value={activePage}
+            onChange={(e) => setActivePage(e.target.value)}
+            className="flex-1 bg-white border border-gray-200 rounded-lg p-3"
+          >
+            <option value="Dashboard">Dashboard</option>
+            <option value="My Tasks">My Tasks</option>
+            <option value="Daily Planner">Daily Planner</option>
+            <option value="AI Assistant">AI Assistant</option>
+          </select>
 
           <button
-            onClick={extractTasks}
-            disabled={loading || !input.trim()}
-            className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white px-6 py-3 rounded-lg mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={logout}
+            aria-label="Logout"
+            className="text-red-500 p-2"
           >
-            {loading ? (
-              <>
-                <LoaderCircle
-                  size={18}
-                  className="animate-spin"
-                />
-                Extracting Tasks...
-              </>
-            ) : (
-              <>
-                <Sparkles size={18} />
-                Extract Tasks
-              </>
-            )}
+            <LogOut size={22} />
           </button>
-
-          {error && (
-            <p role="alert" className="text-red-600 mt-3">
-              {error}
-            </p>
-          )}
-
         </div>
 
-        {/* Task List */}
-        <h2 className="text-xl font-semibold mt-8 mb-4">
-          My Tasks
-        </h2>
+        {/* Dashboard */}
 
-        {tasks.length === 0 ? (
+        {activePage === "Dashboard" && (
+          <>
+            <h1 className="text-3xl font-bold">Dashboard</h1>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-10 text-center">
-
-            <ClipboardList
-              size={40}
-              className="mx-auto text-gray-400 mb-3"
-            />
-
-            <p className="text-gray-500">
-              No tasks yet. Extract your first task!
+            <p className="text-gray-500 mt-2">
+              Welcome to your intelligent productivity workspace.
             </p>
 
-          </div>
+            <DashboardStats tasks={tasks} />
 
-        ) : (
+            <AIExtractor
+              input={input}
+              setInput={setInput}
+              extractTasks={extractTasks}
+              loading={loading}
+              error={error}
+            />
 
-          <div className="space-y-4">
-
-            {tasks.map((task) => (
-              <div
-                key={task.id}
-                className="flex items-start gap-4 bg-white border border-gray-200 rounded-xl p-5"
-              >
-
-                <input
-                  type="checkbox"
-                  aria-label={`Complete ${task.title}`}
-                  checked={task.status === "Completed"}
-                  onChange={() => toggleTask(task.id)}
-                  className="w-5 h-5 mt-1 accent-violet-600 cursor-pointer"
-                />
-
-                <div className="flex-1 min-w-0">
-
-                  <h3
-                    className={`font-semibold ${
-                      task.status === "Completed"
-                        ? "line-through text-gray-400"
-                        : ""
-                    }`}
-                  >
-                    {task.title}
-                  </h3>
-
-                  <p className="text-gray-500 text-sm mt-1">
-                    {task.description}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-3 mt-3">
-
-                    <span className="flex items-center gap-1 text-sm text-gray-500">
-                      <CalendarDays size={15} />
-                      {task.deadline || "No deadline"}
-                    </span>
-
-                    <span
-                      className={`text-xs font-medium px-3 py-1 rounded-full ${priorityColor(
-                        task.priority
-                      )}`}
-                    >
-                      {task.priority} Priority
-                    </span>
-
-                    {task.status === "Completed" && (
-                      <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full">
-                        Completed
-                      </span>
-                    )}
-
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => deleteTask(task.id)}
-                  aria-label={`Delete ${task.title}`}
-                  className="text-gray-400 hover:text-red-600 cursor-pointer"
-                >
-                  <Trash2 size={20} />
-                </button>
-
-              </div>
-            ))}
-
-          </div>
-
+            <TaskList
+              tasks={tasks}
+              toggleTask={toggleTask}
+              deleteTask={deleteTask}
+              editTask={editTask}
+              addTask={addTask}
+            />
+          </>
         )}
 
+        {/* My Tasks */}
+
+        {activePage === "My Tasks" && (
+          <>
+            <h1 className="text-3xl font-bold">Task Management</h1>
+
+            <p className="text-gray-500 mt-2">
+              Create, organise and manage your tasks.
+            </p>
+
+            <DashboardStats tasks={tasks} />
+
+            {error && (
+              <p role="alert" className="text-red-600 mt-4">
+                {error}
+              </p>
+            )}
+
+            <TaskList
+              tasks={tasks}
+              toggleTask={toggleTask}
+              deleteTask={deleteTask}
+              editTask={editTask}
+              addTask={addTask}
+            />
+          </>
+        )}
+
+        {/* Daily Planner */}
+
+        {activePage === "Daily Planner" && <DailyPlanner />}
+
+        {/* Task Modal */}
+
+        {showModal && (
+          <TaskModal
+            task={editingTask}
+            onClose={closeModal}
+            onSave={saveTask}
+          />
+        )}
+        {/* AI Assistant */}
+
+        {activePage === "AI Assistant" && <AIAssistant />}
       </main>
     </div>
   );

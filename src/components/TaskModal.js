@@ -1,23 +1,17 @@
-
 "use client";
 
 import { useState } from "react";
 import { X, LoaderCircle } from "lucide-react";
 
-export default function TaskModal({
-  task,
-  onClose,
-  onSave,
-}) {
+export default function TaskModal({ task, onClose, onSave }) {
   const [title, setTitle] = useState(task?.title || "");
-  const [description, setDescription] = useState(
-    task?.description || ""
-  );
-  const [deadline, setDeadline] = useState(
-    task?.deadline || ""
-  );
-  const [priority, setPriority] = useState(
-    task?.priority || "Medium"
+  const [description, setDescription] = useState(task?.description || "");
+  const [deadline, setDeadline] = useState(task?.deadline || "");
+  const [priority, setPriority] = useState(task?.priority || "Medium");
+  const [dueDate, setDueDate] = useState(task?.due_date || "");
+
+  const [estimatedMinutes, setEstimatedMinutes] = useState(
+    task?.estimated_minutes ?? 60,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -29,7 +23,14 @@ export default function TaskModal({
       setError("Task title is required.");
       return;
     }
-
+    if (
+      !Number.isInteger(Number(estimatedMinutes)) ||
+      Number(estimatedMinutes) < 1 ||
+      Number(estimatedMinutes) > 1440
+    ) {
+      setError("Duration must be between 1 and 1440 minutes.");
+      return;
+    }
     setSaving(true);
     setError("");
 
@@ -38,11 +39,12 @@ export default function TaskModal({
         title: title.trim(),
         description: description.trim(),
         deadline: deadline.trim() || null,
+        due_date: dueDate || null,
+        estimated_minutes: Number(estimatedMinutes),
         priority,
       });
 
       onClose();
-
     } catch (err) {
       setError(err.message);
     } finally {
@@ -52,16 +54,13 @@ export default function TaskModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="task-modal-title"
         className="bg-white text-gray-900 rounded-2xl w-full max-w-lg p-6 shadow-xl max-h-[90vh] overflow-y-auto"
       >
-
         <div className="flex items-center justify-between mb-6">
-
           <h2 id="task-modal-title" className="text-xl font-bold">
             {task ? "Edit Task" : "Create New Task"}
           </h2>
@@ -74,13 +73,14 @@ export default function TaskModal({
           >
             <X size={22} />
           </button>
-
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-
           <div>
-            <label htmlFor="task-title" className="block text-sm font-medium mb-2">
+            <label
+              htmlFor="task-title"
+              className="block text-sm font-medium mb-2"
+            >
               Task Title
             </label>
 
@@ -96,7 +96,10 @@ export default function TaskModal({
           </div>
 
           <div>
-            <label htmlFor="task-description" className="block text-sm font-medium mb-2">
+            <label
+              htmlFor="task-description"
+              className="block text-sm font-medium mb-2"
+            >
               Description
             </label>
 
@@ -110,7 +113,10 @@ export default function TaskModal({
           </div>
 
           <div>
-            <label htmlFor="task-deadline" className="block text-sm font-medium mb-2">
+            <label
+              htmlFor="task-deadline"
+              className="block text-sm font-medium mb-2"
+            >
               Deadline
             </label>
 
@@ -124,7 +130,52 @@ export default function TaskModal({
           </div>
 
           <div>
-            <label htmlFor="task-priority" className="block text-sm font-medium mb-2">
+            <div>
+              <label
+                htmlFor="due-date"
+                className="block text-sm font-medium mb-2"
+              >
+                Due Date
+              </label>
+
+              <input
+                id="due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg p-3"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="estimated-minutes"
+                className="block text-sm font-medium mb-2"
+              >
+                Estimated Duration (minutes)
+              </label>
+
+              <input
+                id="estimated-minutes"
+                type="number"
+                min="1"
+                max="1440"
+                step="1"
+                required
+                value={estimatedMinutes}
+                onChange={(e) => setEstimatedMinutes(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg p-3"
+              />
+
+              <p className="text-xs text-gray-500 mt-2">
+                Help AI create a more accurate daily schedule.
+              </p>
+            </div>
+
+            <label
+              htmlFor="task-priority"
+              className="block text-sm font-medium mb-2"
+            >
               Priority
             </label>
 
@@ -147,7 +198,6 @@ export default function TaskModal({
           )}
 
           <div className="flex justify-end gap-3 pt-3">
-
             <button
               type="button"
               onClick={onClose}
@@ -162,25 +212,13 @@ export default function TaskModal({
               disabled={saving}
               className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white px-5 py-3 rounded-lg disabled:opacity-50"
             >
-              {saving && (
-                <LoaderCircle
-                  size={18}
-                  className="animate-spin"
-                />
-              )}
+              {saving && <LoaderCircle size={18} className="animate-spin" />}
 
-              {saving
-                ? "Saving..."
-                : task
-                ? "Save Changes"
-                : "Create Task"}
+              {saving ? "Saving..." : task ? "Save Changes" : "Create Task"}
             </button>
-
           </div>
-
         </form>
       </div>
     </div>
   );
 }
-
